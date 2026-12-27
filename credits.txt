@@ -9,3 +9,6 @@ Lucide — Lucide contributors (icons-license.txt)
 Opening names and sequences — https://github.com/lichess-org/chess-openings CC0
 License: GPL.txt
 Move frequency model derived from 121,114 games, Lichess January 2013 standard rated archive, CC0. https://database.lichess.org/
+Human-move inference: Maia3 5M by UofT CSSLab, https://huggingface.co/UofTCSSLab/Maia3-5M via maia3-js (maia-license.txt). ONNX Runtime Web by Microsoft (ort-license.txt).
+Training positions: CC0 puzzle database, https://database.lichess.org/#puzzles
+Offline speech: meSpeak.js by Norbert Landsteiner, speak.js and eSpeak, GNU GPL, via https://github.com/mikolalysenko/mespeak
