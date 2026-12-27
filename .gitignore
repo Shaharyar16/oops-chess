@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.png
+!public/icon.png
+*.wav
+*.dat
+/*.mp3
+audition.html
+.env*

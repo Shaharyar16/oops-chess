@@ -1,0 +1,226 @@
+import {Chess} from 'chess.js'
+import {Chessground} from '@lichess-org/chessground'
+import '@lichess-org/chessground/assets/chessground.base.css'
+import '@lichess-org/chessground/assets/chessground.brown.css'
+import '@lichess-org/chessground/assets/chessground.cburnett.css'
+import './style.css'
+import {createElement,Settings2,ChartNoAxesColumn,Volume2,Flag,ChevronLeft,ChevronRight,Undo2,History,UserRound,Bot,Target} from 'lucide'
+import {analyse,bot,play,describe,reason,updateRating,names} from './engine'
+import book from './openings.json'
+const $=s=>document.querySelector(s),dialog=$('dialog'),modes=['Walkthrough','Guided','Instant','Ranked']
+for(const [key,ico] of Object.entries({settings:Settings2,stats:ChartNoAxesColumn,speak:Volume2,resign:Flag,back:ChevronLeft,forward:ChevronRight,undo:Undo2,history:History,train:Target})){
+ const b=$('[data-a="'+key+'"]');b.append(createElement(ico));if(key==='train')b.append('Train me')
+}
+const db=JSON.parse(localStorage.getItem('oops1')||'null')||{theme:'Forest',sound:true,voice:false,rating:200,rd:180,games:[],errors:[],drills:0}
+let game,c,epoch=0,phase,view,shown,best,level,message,review,drill
+const board=Chessground($('#board'),{premovable:{enabled:false},movable:{free:false,rookCastle:false,events:{after:(from,to)=>move(from,to)}},drawable:{enabled:true},animation:{duration:180}})
+const color=x=>x==='b'?'black':'white',mine=()=>c.turn()===game.side,ranked=()=>game.mode===3,save=()=>{localStorage.setItem('oops1',JSON.stringify(db))}
+const button=(id,text)=>'<button data-a="'+id+'">'+text+'</button>'
+function modal(title,body){$('#content').innerHTML='<h2>'+title+'</h2>'+body;dialog.showModal()}
+function speak(){
+ if(!window.speechSynthesis)return
+ speechSynthesis.cancel()
+ const u=new SpeechSynthesisUtterance(message.replace(/\b([a-h])([1-8])\b/g,(_,f,r)=>f.toUpperCase()+' '+r))
+ u.lang='en-US';u.rate=1.04;speechSynthesis.speak(u)
+}
+function card(tag,title,copy,actions='',read=false){
+ $('#tag').textContent=tag;$('#title').textContent=title;$('#copy').textContent=copy;$('#actions').innerHTML=actions
+ message=title+'. '+copy
+ if(read&&db.voice&&!dialog.open)speak()
+}
+function position(fen,m,interactive=false,arrows=[]){
+ const pos=new Chess(fen),dests=new Map()
+ if(interactive)for(const x of c.moves({verbose:true}))dests.set(x.from,[...(dests.get(x.from)||[]),x.to])
+ board.set({orientation:color(shown.side),fen,turnColor:color(pos.turn()),check:pos.inCheck(),lastMove:m?[m.from,m.to]:undefined,movable:{color:interactive?color(game.side):undefined,dests}})
+ board.setAutoShapes(arrows.map(u=>({orig:u.slice(0,2),dest:u.slice(2,4),brush:'green'})))
+}
+function draw(arrows=[]){
+ const history=shown.moves,prev=history[view-1],fen=prev?.after||shown.start
+ position(fen,prev,!review&&view===history.length&&phase==='turn',arrows)
+ $('#mode').textContent=review?'Replay':drill?'Retry drill':modes[game.mode]
+ let key=history.slice(0,view).map(m=>m.san)
+ while(key.length&&!Object.hasOwn(book,key.join(' ')))key.pop()
+ $('#opening').textContent=book[key.join(' ')]||'Move list'
+ $('#moves').innerHTML=history.map((m,i)=>(i%2?'':'<span>'+Math.ceil((i+1)/2)+'.</span>')+'<button class="'+(view===i+1?'active ':'')+((review||!ranked())&&m.loss>=100?'bad':'')+'" data-a="at'+(i+1)+'">'+m.san+'</button>').join('')
+ $('#moves').scrollTop=Math.max(0,(Math.ceil(view/2)-2)*34)
+ for(const id of ['op','me']){
+ const me=id==='me',side=me?shown.side:shown.side==='w'?'b':'w'
+ const el=$('#'+id);el.replaceChildren(createElement(me?UserRound:Bot),me?'You':shown.bot<700?'Rookie':shown.bot<1300?'Challenger':'Ace')
+ const label=document.createElement('span');label.textContent=(me?db.rating:shown.bot)+' · '+color(side);el.append(label)
+ const turn=document.createElement('em');turn.textContent=fen.split(' ')[1]===side&&!shown.result?(me?'Your turn':'Thinking…'):'';el.append(turn)
+ }
+ $('#undoBtn')?.remove()
+ $('[data-a=undo]').disabled=review||ranked()||!!game.result||!!drill||!game.moves.some(m=>m.color===game.side)
+ $('[data-a=resign]').disabled=review||!!game.result||!!drill
+ $('[data-a=back]').disabled=view===0||(!review&&ranked()&&!game.result)
+ $('[data-a=forward]').disabled=view>=history.length
+}
+function start(mode,side,op,exercise=null){
+ epoch++;window.speechSynthesis?.cancel();drill=exercise;review=false
+ game={mode,side,bot:op,start:exercise?.fen||new Chess().fen(),moves:[],date:Date.now()}
+ if(!exercise){db.current=game;save()}
+ resume(game)
+}
+function resume(g){
+ game=shown=g;review=false;c=new Chess(g.start);for(const m of g.moves)play(c,m.lan)
+ run()
+}
+function commit(u){
+ const m=play(c,u);game.moves.push(m);if(!drill)save()
+ if(db.sound)new Audio('./'+(m.captured?'take':'move')+'.mp3').play().catch(()=>{})
+ return m
+}
+async function run(note=''){
+ const id=++epoch;view=game.moves.length;shown=game;review=false;level=0;phase='busy';draw()
+ if(game.result||c.isGameOver())return finish()
+ if(!mine()){
+ card(modes[game.mode],note||'Opponent to move','Calculating a reply…')
+ const [u]=await Promise.all([bot(c,game.bot),new Promise(r=>setTimeout(r,650))])
+ if(id!==epoch)return
+ commit(u);return run(note)
+ }
+ if(!ranked()){
+ card('Coach','Reading the board…','')
+ const [x]=await analyse(c.fen())
+ if(id!==epoch)return
+ best=x
+ }
+ phase='turn';draw();promptTurn(note)
+}
+function promptTurn(note=''){
+ const last=game.moves.at(-1),lead=last?describe(last)+'. ':''
+ if(ranked())return card('Ranked practice','Your move','Play independently. Analysis unlocks after the game.')
+ if(!game.mode||level===2){
+ const u=best.line[0],m=play(new Chess(c.fen()),u)
+ draw([u]);return card(note||'Coach · '+m.san,describe(m),lead+reason(c.fen(),u),button('line','Show continuation'),true)
+ }
+ if(level===1){
+ const m=play(new Chess(c.fen()),best.line[0])
+ return card('Hint','Look at your '+names[m.piece],reason(c.fen(),best.line[0]),button('show','Show move'),true)
+ }
+ card(note||'Coach',c.inCheck()?'You’re in check':drill?'Try this position again':'Your move',lead+(game.mode===2?'I’ll check your move once you play it.':c.inCheck()?'Can you capture, block or escape?':'Check for threats first. Then look for checks, captures and attacks.'),button('hint','Hint')+button('show','Show move'),true)
+}
+function variation(fen,line){
+ const pos=new Chess(fen)
+ return line.slice(0,5).map(u=>play(pos,u).san).join('  ')
+}
+async function move(from,to,promo){
+ if(phase!=='turn'||review||view!==game.moves.length)return draw()
+ if(!promo&&c.get(from)?.type==='p'&&'18'.includes(to[1])){
+ draw();modal('Promote pawn',['q','r','b','n'].map(p=>button('promote'+from+to+p,names[p])).join(''));return
+ }
+ const id=++epoch,fen=c.fen(),m=commit(from+to+(promo||''))
+ phase='busy';view++;draw()
+ if(ranked())return run()
+ card('Coach','Checking your move…','')
+ const reply=c.isGameOver()?null:(await analyse(c.fen()))[0]
+ if(id!==epoch)return
+ const actual=c.isCheckmate()?100000:c.isDraw()?0:-reply.score
+ const loss=m.lan===best.line[0]?0:Math.max(0,best.score-actual)
+ const grade=m.lan===best.line[0]?'Best move':loss>=220?'Blunder':loss>=100?'Mistake':loss>=50?'Inaccuracy':'Good move'
+ const punishment=reply?play(new Chess(c.fen()),reply.line[0]):null
+ const theme=punishment?.san.includes('#')?'Mate defense':punishment?.captured?'Piece safety':c.history().length<=12?'Opening play':'Calculation'
+ Object.assign(m,{grade,loss,better:best.line[0],reply:reply?.line.slice(0,5),help:!game.mode||level>0,theme})
+ if(drill){
+ if(loss<50){db.drills++;drill.due=Date.now()+86400000*3;save();phase='done';return card('Drill complete',grade,reason(fen,m.lan),button('return','Return to game')+button('train','Train me'),true)}
+ }else if(loss>=50&&!db.errors.some(x=>x.fen===fen)){
+ db.errors.unshift({fen,theme,due:Date.now(),side:game.side});db.errors.length=Math.min(150,db.errors.length)
+ }
+ save()
+ if(loss<50&&!drill)return run(grade)
+ phase='feedback'
+ const suggestion=describe(play(new Chess(fen),m.better))
+ const why=punishment?'They can play '+describe(punishment).toLowerCase()+'. ':''
+ card(theme,grade,why+'Try '+suggestion.toLowerCase()+'. '+reason(fen,m.better),(drill?button('return','Leave drill'):button('continue','Continue'))+(reply?button('punish','See reply'):'')+button('undo','Retry'),true)
+}
+function undo(){
+ if(ranked()||game.result)return
+ while(game.moves.length){const m=game.moves.pop();c.undo();if(m.color===game.side)break}
+ save();run()
+}
+function finish(resign=false){
+ phase='done';epoch++
+ if(!game.result){
+ const score=resign?0:c.isCheckmate()?Number(!mine()):.5
+ game.result=score===1?'Win':score===0?'Loss':'Draw';game.score=score
+ if(ranked())updateRating(db,game.bot,score)
+ db.games.unshift(game);db.games.length=Math.min(db.games.length,200);save()
+ if(ranked())postmortem(game)
+ }
+ draw();card('Game over',game.result,ranked()?'Practice rating '+db.rating+' · Review for move feedback.':'Training game saved. Your independent rating is unchanged.',button('review0','Review')+button('new','New game'))
+}
+async function postmortem(g){
+ for(const m of g.moves.filter(m=>m.color===g.side)){
+ const [x]=await analyse(m.before,9),next=new Chess(m.after)
+ const y=next.isGameOver()?null:(await analyse(m.after,9))[0]
+ const loss=m.lan===x.line[0]?0:Math.max(0,x.score+(y?.score||0))
+ Object.assign(m,{better:x.line[0],loss,grade:loss>=220?'Blunder':loss>=100?'Mistake':loss>=50?'Inaccuracy':'Good move'})
+ if(loss>=50&&!db.errors.some(e=>e.fen===m.before))db.errors.unshift({fen:m.before,side:g.side,theme:'Ranked review',due:Date.now()})
+ save()
+ }
+}
+function select(label,id,options,selected){
+ return '<label>'+label+'<select id="'+id+'">'+options.map(o=>'<option '+(selected===o?'selected':'')+'>'+o+'</option>').join('')+'</select></label>'
+}
+function suggested(){
+ const prev=db.games[0]
+ return Math.min(2000,Math.max(200,Math.round((prev?prev.bot+(prev.score-.5)*100:db.rating+50)/50)*50))
+}
+const item=(a,b)=>'<div class="item">'+a+'<b>'+b+'</b></div>'
+function train(){
+ const moves=[...(db.current&&!db.current.result?[db.current]:[]),...db.games].flatMap(g=>g.moves.filter(m=>m.color===g.side&&m.loss!=null)).slice(0,60)
+ const hard=moves.filter(m=>m.help||m.loss>=100).length/Math.max(1,moves.length)
+ const due=db.errors.find(e=>e.due<=Date.now())
+ const mode=moves.length<6?0:hard>.35?1:hard>.15?2:3
+ modal('Train me','<p>'+(due?'Review a missed position from your own game. Focus on '+due.theme.toLowerCase()+'.':moves.length<6?'Start with a walkthrough. I’ll explain each move until we have a baseline.':Math.round(hard*100)+'% of your last '+moves.length+' moves needed help or lost at least a pawn in evaluation. '+(mode===3?'Time to play independently.':'Practice with '+modes[mode].toLowerCase()+' feedback.'))+'</p>'+(due?button('drill','Retry position'):'')+item('Next game',modes[mode])+item('Opponent level',suggested())+button('auto'+mode,'Start '+modes[mode].toLowerCase())+(db.current&&!db.current.result?'<p>Starting a new game replaces the unfinished one.</p>':''))
+}
+function replay(n){
+ if(!review&&(phase!=='turn'&&phase!=='done'||ranked()&&!game.result))return
+ review=true;view=Math.max(0,Math.min(shown.moves.length,n));draw()
+ const m=shown.moves[view-1]
+ card('Replay · '+view+' / '+shown.moves.length,m?m.san+(m.grade?' · '+m.grade:''):'Starting position',m?reason(m.before,m.lan):'Step through the moves below.',(m?.better?button('alternative','Best move'):'')+button('live','Return'))
+}
+function doAction(a){
+ const close=()=>dialog.close()
+ if(a==='settings')modal('Settings',select('Board theme','theme',['Forest','Walnut','Midnight'],db.theme)+['sound','voice'].map((k,i)=>'<label>'+['Piece sounds','Speak coaching tips'][i]+'<input type="checkbox" id="'+k+'" '+(db[k]?'checked':'')+'></label>').join('')+button('speak','Test voice')+button('export','Save backup')+'<label>Restore backup<input type="file" accept=".json" id="restore"></label><p>Progress is stored in this browser. Back up before switching devices.</p><a href="./credits.txt" target="_blank">Open source credits</a>')
+ if(a==='new')modal('New game',select('Coaching','kind',modes,modes[game.mode])+select('Play as','side',['White','Black','Random'],game.side==='w'?'White':'Black')+select('Bot level','difficulty',Array.from({length:37},(_,i)=>200+i*50),suggested())+'<p>Bot ratings are estimates. Only ranked games change your practice rating.'+(!game.result?' This replaces your current game.':'')+'</p>'+button('start','Start game'))
+ if(a==='start'){const s=$('#side').selectedIndex;start($('#kind').selectedIndex,s===2?Math.random()<.5?'w':'b':s?'b':'w',+$('#difficulty').value);close()}
+ if(a==='train')train()
+ if(a.startsWith('auto')){close();start(+a.slice(4),game.side,suggested())}
+ if(a==='drill'){close();const e=db.errors.find(x=>x.due<=Date.now());start(1,e.side,game.bot,e)}
+ if(a==='return'){drill=null;resume(db.current)}
+ if(a==='stats'){
+ const games=db.games,rank=games.filter(g=>g.mode===3)
+ modal('Your progress','<p>Independent practice rating</p><h1>'+db.rating+' <small>RD '+Math.round(db.rd)+'</small></h1>'+item('Games completed',games.length)+item('Ranked games',rank.length)+item('Wins / draws / losses',[1,.5,0].map(s=>games.filter(g=>g.score===s).length).join(' / '))+item('Drills solved',db.drills)+item('Positions due',db.errors.filter(e=>e.due<=Date.now()).length)+[...new Set(db.errors.map(e=>e.theme))].map(t=>item(t,db.errors.filter(e=>e.theme===t).length)).join('')+button('history','Game history')+button('train','Train me'))
+ }
+ if(a==='history')modal('Game history',db.games.map((g,i)=>'<button class="item" data-a="review'+i+'">'+new Date(g.date).toLocaleDateString()+' · '+modes[g.mode]+' '+g.bot+'<b>'+g.result+'</b></button>').join('')||'<p>Finished games will appear here.</p>')
+ if(a.startsWith('review')){close();if(phase==='busy'||phase==='feedback')return modal('Finish your turn','<p>Wait for analysis or choose Retry or Continue first.</p>');shown=db.games[+a.slice(6)];review=true;const idx=shown.moves.findIndex(m=>m.loss>=100);replay(idx<0?shown.moves.length:idx+1)}
+ if(a==='alternative'){const m=shown.moves[view-1];position(m.before,null,false,[m.better]);card('Alternative',describe(play(new Chess(m.before),m.better)),reason(m.before,m.better),button('live','Return'))}
+ if(a==='line')modal('Possible line','<p>'+variation(c.fen(),best.line)+'</p><p>One engine continuation. Your opponent may choose differently.</p>')
+ if(a==='punish'){const m=game.moves.at(-1);draw([m.reply[0]]);modal('Possible reply','<p>'+variation(c.fen(),m.reply)+'</p>'+reason(c.fen(),m.reply[0]))}
+ if(a==='speak')speak()
+ if(a==='hint'||a==='show'){level=a==='hint'?1:2;promptTurn()}
+ if(a==='continue')run()
+ if(a==='undo'&&!review)undo()
+ if(a==='resign')modal('Resign this game?','<p>This counts as a loss.</p>'+button('confirm','Resign game'))
+ if(a==='confirm'){close();finish(true)}
+ if(a.startsWith('promote')){close();move(a.slice(7,9),a.slice(9,11),a[11])}
+ if(a==='back'||a==='forward')replay(view+(a==='back'?-1:1))
+ if(a.startsWith('at'))replay(+a.slice(2))
+ if(a==='live'&&review){if(drill&&phase==='done'){drill=null;resume(db.current)}else resume(game)}
+ if(a==='export'){const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));link.download='oops-backup.json';link.click()}
+}
+document.addEventListener('click',e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(a)doAction(a)})
+dialog.addEventListener('change',async e=>{
+ const x=e.target
+ if(x.id==='restore'&&x.files.length){
+ try{const data=JSON.parse(await x.files[0].text());if(!Array.isArray(data.games)||!Array.isArray(data.errors)||!data.current||!Number.isInteger(data.rating)||JSON.stringify(data).includes('<'))throw Error()
+ if(confirm('Replace this device’s progress with the backup?')){localStorage.setItem('oops1',JSON.stringify(data));location.reload()}}
+ catch{alert('Invalid backup file.')}return
+ }
+ if(['theme','voice','sound'].includes(x.id)){db[x.id]=x.id==='theme'?x.value:x.checked;document.body.dataset.theme=db.theme;save();if(x.id==='voice'){if(db.voice)speak();else window.speechSynthesis?.cancel()}}
+})
+document.body.dataset.theme=db.theme
+if(db.current)resume(db.current);else start(0,'w',250)
+if(import.meta.env.PROD&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js')
+
