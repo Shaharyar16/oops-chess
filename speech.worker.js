@@ -1,40 +1,58 @@
 import * as ort from 'onnxruntime-web'
 import {phonemize} from 'phonemizer'
-import settings from './speech.json'
 let model,latest=0
-const cache=new Map()
+const cache=new Map(),styles=new Map()
+async function file(path){
+ const r=await fetch(path)
+ if(!r.ok)throw Error('Voice file unavailable')
+ return r.arrayBuffer()
+}
 async function load(root){
  ort.env.wasm.numThreads=1
  ort.env.wasm.wasmPaths=root
- const response=await fetch(root+'ljspeech.onnx')
- if(!response.ok)throw Error('Voice model unavailable')
- return ort.InferenceSession.create(await response.arrayBuffer(),{executionProviders:['wasm']})
+ const vocab=(await (await fetch(root+'tokenizer.json')).json()).model.vocab
+ const session=await ort.InferenceSession.create(await file(root+'model_quantized.onnx'),{executionProviders:['wasm']})
+ return {session,vocab}
 }
-onmessage=async({data:{root,text,id}})=>{
+async function render(session,vocab,style,text){
+ let ipa=''
+ for(const part of text.match(/[^,;:!?.]+|[,;:!?.]+/g)||[]){
+ if(/^[,;:!?.]/.test(part)){ipa+=part+' ';continue}
+ ipa+=(await phonemize(part.trim(),'en-us')).join(' ')
+ }
+ const tokens=Array.from(ipa.trim().replaceAll('r','ɹ').replaceAll('ʲ','j').replaceAll('x','k'),c=>vocab[c]).filter(n=>n!=null)
+ const chunks=[]
+ while(tokens.length){
+ let size=Math.min(440,tokens.length)
+ if(size<tokens.length){const space=tokens.lastIndexOf(vocab[' '],size);if(space>240)size=space}
+ const ids=[0,...tokens.splice(0,size),0]
+ const feeds={
+ input_ids:new ort.Tensor('int64',BigInt64Array.from(ids,BigInt),[1,ids.length]),
+ style:new ort.Tensor('float32',style.slice((ids.length-2)*256,(ids.length-1)*256),[1,256]),
+ speed:new ort.Tensor('float32',Float32Array.of(1.01),[1])
+ }
+ const out=await session.run(feeds)
+ chunks.push(out[session.outputNames[0]].data.slice())
+ }
+ const pcm=new Float32Array(chunks.reduce((s,x)=>s+x.length+3600,0))
+ let cursor=0
+ for(const chunk of chunks){pcm.set(chunk,cursor);cursor+=chunk.length+3600}
+ return pcm
+}
+onmessage=async({data:{root,text,id,voice}})=>{
  latest=id
  if(!text)return
  try{
  model??=load(root)
- const session=await model
- if(latest!==id)return
- if(cache.has(text))return postMessage({id,pcm:cache.get(text)})
- const phrases=await phonemize(text,'en-us')
- const ids=[1,0]
- for(const symbol of phrases.join('. ')+(text.endsWith('?')?'?':'.')){
- const mapped=settings.phoneme_id_map[symbol]
- if(mapped)ids.push(...mapped,0)
+ const {session,vocab}=await model
+ if(id!==latest)return
+ const key=voice+text
+ if(!cache.has(key)){
+ if(!styles.has(voice))styles.set(voice,new Float32Array(await file(root+voice+'.bin')))
+ const pcm=await render(session,vocab,styles.get(voice),text)
+ if(cache.size>=8)cache.delete(cache.keys().next().value)
+ cache.set(key,pcm)
  }
- ids.push(2)
- const feeds={
- input:new ort.Tensor('int64',BigInt64Array.from(ids,BigInt),[1,ids.length]),
- input_lengths:new ort.Tensor('int64',BigInt64Array.of(BigInt(ids.length)),[1]),
- scales:new ort.Tensor('float32',Float32Array.of(.59,1.02,.38),[3])
- }
- const result=await session.run(feeds)
- const pcm=result[session.outputNames[0]].data.slice()
- if(cache.size>12)cache.delete(cache.keys().next().value)
- cache.set(text,pcm)
- postMessage({id,pcm})
+ postMessage({id,pcm:cache.get(key)})
  }catch(e){postMessage({id,error:e.message})}
 }
-

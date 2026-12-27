@@ -1,0 +1,28 @@
+<script type="module">
+import {Chess} from 'chess.js'
+import {opponent} from './personal'
+import {analyse,play} from './engine'
+import {prepare} from './neural'
+await prepare()
+window.match=async (a,b)=>{
+ const c=new Chess()
+ while(!c.isGameOver()&&c.history().length<300){
+ const w=c.turn()==='w'
+ const m=play(c,await opponent(c,w?a:b,w?'Attacker':'Solid'))
+ if(c.history().length%20===0)console.log(c.history().length,m.san)
+ }
+ return [c.isCheckmate()?'mate':c.isDraw()?'draw':'unfinished',c.history().length,c.pgn()]
+}
+window.test=async(rows,k,mode)=>{
+ const results=[]
+ for(const line of rows){
+ const c=new Chess()
+ for(const u of line.slice(0,-1))c.move(u)
+ const [top]=await analyse(c.fen(),8)
+ const m=mode==='human'?c.move(line.at(-1)):play(c,await opponent(c,k))
+ const score=c.isGameOver()?c.isCheckmate()?99999:0:-(await analyse(c.fen(),8))[0].score
+ results.push([m.lan===top.line[0]?0:Math.min(500,Math.max(0,top.score-score)),+!!m.captured,+(m.san===line.at(-1)),+(m.lan===top.line[0])])
+ }
+ return results
+}
+</script>

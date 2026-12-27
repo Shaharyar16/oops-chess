@@ -1,4 +1,4 @@
-let ctx,source,generation=0,active=false,local
+let playing=false,nextLine,ctx,source,generation=0,active=false,local
 function indicate(text){
  const el=document.querySelector('#speechStatus')
  if(el)el.textContent=text
@@ -9,29 +9,36 @@ export function unlock(){
  try{ctx??=new (window.AudioContext||window.webkitAudioContext)();if(ctx.state!=='running')ctx.resume()}catch{}
 }
 export function silence(){
- generation++;window.speechSynthesis?.cancel()
+ playing=false;nextLine=null;generation++;window.speechSynthesis?.cancel()
  if(source){source.onended=null;source.stop();source=null}
  local?.postMessage({id:generation})
  indicate('')
 }
 export function voices(){
- return ['Neural · US English','Device default',...(window.speechSynthesis?.getVoices()||[]).filter(v=>v.lang.startsWith('en')&&!/[<>&]/.test(v.name)).map(v=>v.name)]
+ return ['Heart · US English','Michael · US English','Device default',...(window.speechSynthesis?.getVoices()||[]).filter(v=>v.lang.startsWith('en')&&!/[<>&]/.test(v.name)).map(v=>v.name)]
+}
+function finish(id){
+ if(id!==generation)return
+ playing=false;source=null;indicate('')
+ const pending=nextLine;nextLine=null
+ if(pending)say(...pending)
 }
 function play(pcm,id){
  if(id!==generation)return
  if(!ctx||ctx.state!=='running'){indicate('Tap the speaker to enable audio');return}
- const buffer=ctx.createBuffer(1,pcm.length,22050)
+ const buffer=ctx.createBuffer(1,pcm.length,24000)
  buffer.copyToChannel(pcm,0)
  source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination)
- source.onended=()=>{if(id===generation){source=null;indicate('')}}
+ playing=true;source.onended=()=>finish(id)
  source.start();indicate('Speaking')
 }
 export function say(line,force=false,voice){
  if(force)unlock()
  if(!active||!line)return
+ if(playing&&!force){nextLine=[line,false,voice];return}
  silence()
  const id=generation
- const text=line.replace(/\b([a-h])([1-8])\b/gi,(_,f,r)=>f.toUpperCase()+' '+['','one','two','three','four','five','six','seven','eight'][r]).replace(/’/g,"'").replace(/\.{2,}/g,'.').slice(0,420)
+ const text=line.replace(/\b([a-h])([1-8])\b/gi,(_,f,r)=>f.toUpperCase()+' '+['','one','two','three','four','five','six','seven','eight'][r]).replace(/’/g,"'").replace(/\.{2,}/g,'.')
  const synth=window.speechSynthesis
  function device(){
  if(id!==generation)return
@@ -41,12 +48,12 @@ export function say(line,force=false,voice){
  const v=en.find(v=>v.name===voice)||en.find(v=>/Samantha|Daniel|Karen|Google US|Natural/.test(v.name))||en[0]
  if(v)u.voice=v
  u.lang=v?.lang||'en-US';u.rate=.98
- u.onstart=()=>{if(id===generation)indicate('Speaking · device')}
- u.onend=()=>{if(id===generation)indicate('')}
- u.onerror=()=>{if(id===generation)indicate('Choose another voice in Settings')}
+ u.onstart=()=>{if(id===generation){playing=true;indicate('Speaking · device')}}
+ u.onend=()=>finish(id)
+ u.onerror=()=>{finish(id);if(id===generation)indicate('Choose another voice in Settings')}
  synth.resume();synth.speak(u)
  }
- if(voice&&voice!==voices()[0])return device()
+ if(voice&&!['Neural · US English',...voices().slice(0,2)].includes(voice))return device()
  indicate('Preparing neural voice…')
  try{
  local??=new Worker(new URL('./speech.worker.js',import.meta.url),{type:'module'})
@@ -55,6 +62,6 @@ export function say(line,force=false,voice){
  if(data.error){console.warn(data.error);device()}else play(data.pcm,id)
  }
  local.onerror=e=>{console.warn(e.message);local?.terminate();local=null;device()}
- local.postMessage({id,text,root:new URL('./',document.baseURI).href})
+ local.postMessage({id,text,voice:voice===voices()[1]?'am_michael':'af_heart',root:new URL('./',document.baseURI).href})
  }catch{device()}
 }

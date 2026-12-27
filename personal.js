@@ -25,24 +25,36 @@ export async function opponent(c,rating,style='Balanced'){
  if(mate)return mate.lan
  const pieces=c.fen().split(' ')[0].replace(/[^a-z]/gi,'').length
  const ending=pieces<=10
- const depth=ending?15:8+Math.floor(skill*5)
- const [principal]=await analyse(c.fen(),depth)
- // Never let personality, opening popularity or temperature override a forced win.
- if(principal.score>90000||principal.score< -90000||principal.score>=400||ending&&principal.score>110)return principal.line[0]
- const neural=ply>=4?Promise.race([predict(c,rating).catch(e=>{console.warn('Using local frequency model',e.message);return null}),new Promise(r=>setTimeout(()=>r(null),2400))]):null
- const [lines,policy]=await Promise.all([analyse(c.fen(),Math.min(11,depth),Math.min(moves.length,Math.round(8-5*skill))),neural])
- if(lines[0].score>90000)return lines[0].line[0]
- const scores=new Map(lines.map(x=>[x.line[0],x.score]))
- const top=lines[0].score
+ const depth=ending?13:8+Math.floor(skill*4)
+ const neural=ply>=4?Promise.race([predict(c,rating).catch(()=>null),new Promise(r=>setTimeout(()=>r(null),2400))]):null
+ const [[principal],policy]=await Promise.all([analyse(c.fen(),depth),neural])
+ // Do not give up a forced finish, or drift in a technically won ending.
+ if(Math.abs(principal.score)>90000||ending&&principal.score>110||principal.score>650)return principal.line[0]
  const previous=c.history({verbose:true}).at(-2)
- const cap=25+165*(1-skill)**1.4
- const candidates=moves.filter(m=>scores.has(m.lan)&&top-scores.get(m.lan)<=cap)
  const counts=opening?Object.values(opening).reduce((a,b)=>a+b,0):0
- return choose(candidates,m=>{
- const familiar=policy?.get(m.lan)??(counts?(opening[m.san]||.25)/counts:((freq[m.san.replace(/[+#]/g,'')]||0)+1)**.28)
- const retreat=m.to===previous?.from&&m.from===previous?.to?.toString()&&!m.captured
- return (.0001+familiar)**(style==='Tricky'?.55:.9)*bias(m)*Math.exp((scores.get(m.lan)-top)/(14+105*(1-skill)**2))*(retreat?.12:1)
- }).lan
+ function weight(m){
+ const popularity=policy?.get(m.lan)??(counts?(opening[m.san]||0)/counts:((freq[m.san.replace(/[+#]/g,'')]||0)+1)**.3)
+ const repeat=m.to===previous?.from&&m.from===previous?.to&&!m.captured
+ return popularity**((style==='Tricky'?.88:1)*(.83+.26*skill))*bias(m)**.55*(repeat?.18:1)
+ }
+ const plausible=moves.filter(m=>policy?policy.get(m.lan)>.001:counts&&opening[m.san])
+ if(!plausible.length){
+ const lines=await analyse(c.fen(),8,5)
+ const pool=moves.filter(m=>lines.some(x=>x.line[0]===m.lan&&x.score>=lines[0].score-160))
+ return choose(pool,weight).lan
+ }
+ const candidate=choose(plausible,weight)
+ if(candidate.lan===principal.line[0])return candidate.lan
+ // Verify the neural choice. Prefer a human alternative unless it allows forced mate.
+ const [reply]=await analyse(candidate.after,8)
+ if(!reply)return principal.score>100?principal.line[0]:candidate.lan
+ const loss=principal.score+reply.score
+ const square=reply.line[0].slice(2,4)
+ const target=square===candidate.to?candidate:c.get(square)
+ const leavesQueen=target?.type==='q'&&target.color===c.turn()&&loss>240
+ if(reply.score>90000||leavesQueen||loss>500&&rating>=1400)return principal.line[0]
+ if(loss>150&&Math.random()<.13+.4*skill**3)return principal.line[0]
+ return candidate.lan
 }
 
 export function plan(db){
