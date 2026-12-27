@@ -60,7 +60,7 @@ export function app(db,save,say,draw){
  }
  }
  document.addEventListener('click',e=>{
- const page=e.target.closest('[data-page]')?.dataset.page
+ const page=e.target.closest('button[data-page],strong[data-page]')?.dataset.page
  if(!page)return
  if(page.startsWith('lesson-')){const id=page.slice(7);tab=groups.findIndex(ids=>ids.includes(id));lesson(id)}
  else if(page.startsWith('group')){tab=+page.slice(5);show('Academy')}
@@ -68,3 +68,4 @@ export function app(db,save,say,draw){
  })
  return show
 }
+

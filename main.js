@@ -1,5 +1,5 @@
 import {app} from './hub'
-import {unlock,say,silence} from './voice'
+import {unlock,say,silence,voices} from './voice'
 import {prepare} from './neural'
 import {answer,compare} from './coach'
 import './polish.css'
@@ -26,7 +26,7 @@ const board=Chessground($('#board'),{premovable:{enabled:false},movable:{free:fa
 const color=x=>x==='b'?'black':'white',mine=()=>c.turn()===game.side,ranked=()=>game.mode===3,save=()=>{localStorage.setItem('oops1',JSON.stringify(db));if(localReady)changed()}
 const button=(id,text)=>'<button data-a="'+id+'">'+text+'</button>'
 function modal(title,body){$('#content').innerHTML='<h2>'+title+'</h2>'+body;dialog.showModal()}
-function speak(force=false){say(message,force,db.offlineVoice)}
+function speak(force=false){say(message,force,db.speaker)}
 function updateVoice(){
  $('#voiceSwitch').textContent=db.voice?'Voice on':'Voice off'
  $('#voiceSwitch').setAttribute('aria-pressed',String(db.voice))
@@ -219,7 +219,7 @@ async function doAction(a){
  if(a==='voiceToggle'){
  db.voice=!db.voice;updateVoice();save()
  if(document.body.dataset.page==='Coach')screen('Coach')
- if(db.voice)say('Coach voice is on. I will talk you through your moves.',true,db.offlineVoice)
+ if(db.voice)say('Coach voice is on. I will talk you through your moves.',true,db.speaker)
  else silence()
  }
  if(a==='pgn'){
@@ -246,7 +246,7 @@ async function doAction(a){
  if(a==='why'&&!ranked()&&phase==='turn'){close();level=2;promptTurn()}
  if(a==='insights')insights()
  if(a==='resume'){close();if(drill||review){drill=null;resume(db.current)}else if(db.voice)speak(true)}
- if(a==='settings')modal('Settings',select('Board theme','theme',['Forest','Walnut','Midnight'],db.theme)+['sound','voice','offlineVoice'].map((k,i)=>'<label>'+['Piece sounds','Speak coaching tips','Use offline robot voice'][i]+'<input type="checkbox" id="'+k+'" '+(db[k]?'checked':'')+'></label>').join('')+button('speak','Test voice')+button('cloud','Cloud sync')+button('export','Save backup')+'<label>Restore backup<input type="file" accept=".json" id="restore"></label><p>Local autosave is on. Open Cloud sync to pair devices.</p><a href="./credits.txt" target="_blank">Open source credits</a>')
+ if(a==='settings')modal('Settings',select('Board theme','theme',['Forest','Walnut','Midnight'],db.theme)+['sound','voice'].map((k,i)=>'<label>'+['Piece sounds','Speak coaching tips'][i]+'<input type="checkbox" id="'+k+'" '+(db[k]?'checked':'')+'></label>').join('')+select('Coach voice','speaker',voices(),db.speaker||voices()[0])+button('speak','Preview voice')+button('cloud','Cloud sync')+button('export','Save backup')+'<label>Restore backup<input type="file" accept=".json" id="restore"></label><p>Local autosave is on. Open Cloud sync to pair devices.</p><a href="./credits.txt" target="_blank">Open source credits</a>')
  if(a==='new')modal('New game',select('Coaching','kind',modes,modes[game.mode])+select('Play as','side',['White','Black','Random'],game.side==='w'?'White':'Black')+select('Opponent style','personality',styles,db.style||'Balanced')+'<p id="styleHelp">'+styleText[Math.max(0,styles.indexOf(db.style))]+'</p>'+select('Bot level','difficulty',Array.from({length:37},(_,i)=>200+i*50),suggested())+'<p>Bot ratings are estimates. Only ranked games change your practice rating.'+(!game.result?' This replaces your current game.':'')+'</p>'+button('start','Start game'))
  if(a==='start'){close();db.style=$('#personality').value;const s=$('#side').selectedIndex;start($('#kind').selectedIndex,s===2?Math.random()<.5?'w':'b':s?'b':'w',+$('#difficulty').value);close()}
  if(a==='train')train()
@@ -266,7 +266,7 @@ async function doAction(a){
  modal('Possible line',rows.join(''))
  }
  if(a==='punish'){const m=game.moves.at(-1);draw([m.reply[0]]);modal('Possible reply','<p>'+variation(c.fen(),m.reply)+'</p>'+reason(c.fen(),m.reply[0]))}
- if(a==='speak')say(dialog.open?'Voice check. Look for checks, captures and threats.':message,true,db.offlineVoice)
+ if(a==='speak')say(dialog.open?'Before you move, take a look at their knight. What is it attacking?':message,true,db.speaker)
  if(a==='hint'||a==='show'){level=a==='hint'?1:2;promptTurn()}
  if(a==='continue')run()
  if(a==='undo'&&!review)undo()
@@ -288,20 +288,22 @@ dialog.addEventListener('change',async e=>{
  if(confirm('Replace this device’s progress with the backup?')){localStorage.setItem('oops1',JSON.stringify(data));changed();location.reload()}}
  catch{alert('Invalid backup file.')}return
  }
- if(['theme','voice','sound','offlineVoice'].includes(x.id)){db[x.id]=x.id==='theme'?x.value:x.checked;document.body.dataset.theme=db.theme;save();updateVoice();if(x.id==='voice'||x.id==='offlineVoice'){if(db.voice)say('Voice coaching is on.',true,db.offlineVoice);else silence()}}
+ if(['theme','voice','sound','speaker'].includes(x.id)){db[x.id]=['theme','speaker'].includes(x.id)?x.value:x.checked;document.body.dataset.theme=db.theme;save();updateVoice();if(x.id==='voice'||x.id==='speaker'){if(db.voice)say('Voice coaching is on.',true,db.speaker);else silence()}}
 })
 document.body.dataset.theme=db.theme
 updateVoice()
-screen=app(db,save,(text,force)=>{if(db.voice||force)say(text,force,db.offlineVoice)},()=>{board.redrawAll();if(lastBoard)position(...lastBoard);turnStart=Date.now()})
+screen=app(db,save,(text,force)=>{if(db.voice||force)say(text,force,db.speaker)},()=>{board.redrawAll();if(lastBoard)position(...lastBoard);turnStart=Date.now()})
 screen('Home')
 document.addEventListener('pointerdown',unlock,{once:true})
 document.addEventListener('click',e=>{
- const page=e.target.closest('[data-page]')?.dataset.page
+ const page=e.target.closest('button[data-page],strong[data-page]')?.dataset.page
  if(page==='Play'&&phase!=='busy'&&db.voice)speak(true)
 },false)
 if(db.current)resume(db.current);else start(0,'w',250)
 localReady=true;bootSync();prepare().catch(()=>{})
 for(const g of db.games.filter(g=>g.mode===3&&g.moves.some(m=>m.color===g.side&&m.loss==null)))postmortem(g)
 if(import.meta.env.PROD&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js')
+
+
 
 
