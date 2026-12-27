@@ -1,0 +1,27 @@
+nav [data-a=cloud]{position:relative}
+[data-state=on]:after,[data-state=pending]:after,[data-state=conflict]:after{position:absolute;content:'';width:8px;height:8px;right:6px;top:8px;border-radius:50%;background:var(--a);border:2px solid var(--bg)}
+[data-state=conflict]:after,[data-state=pending]:after{background:#ffae63}
+article{border:1px solid var(--line);background:linear-gradient(125deg,color-mix(in srgb,var(--a) 6%,var(--card)),var(--card) 76%)}
+button[data-a=ask]{padding:0 5px 0 0;color:var(--a)}
+button .owl{width:30px;height:30px}
+button[data-a=ask]:after{content:'Ask ›';text-transform:none;letter-spacing:0;font-size:12px;color:var(--sub)}
+dialog{box-shadow:0 24px 96px #0006}
+dialog h2{font-size:24px;margin-bottom:20px}
+#content>button{background:var(--line);margin:9px 0;width:100%;padding:13px 15px}
+#content>button:hover{filter:brightness(1.12)}
+#content>button:is([data-a=start],[data-a=drill],[data-a=send],[data-a^=auto],[data-sync=create],[data-sync=join],[data-sync=now],[data-a=train]){background:var(--a);color:#152111}
+#content>button[data-a=drill]~button[data-a^=auto]{background:var(--line);color:inherit}
+#content>button:is([data-a=insights],[data-sync=unlink]){background:transparent;color:var(--a)}
+.focus{border-radius:14px;background:var(--bg);padding:17px 19px;margin:16px 0}
+.focus h2{font-size:20px;line-height:1.32;margin:8px 0 0;letter-spacing:-.4px}
+textarea,#question{display:block;width:100%;background:var(--bg);border:1px solid var(--line);padding:13px;border-radius:10px;font:16px/1.4 system-ui;cursor:text;resize:vertical;min-height:48px}
+textarea{min-height:108px}
+summary{padding:12px 0;cursor:pointer}
+.chart{width:100%;color:var(--a);background:var(--bg);border-radius:10px}
+#response{color:var(--text);border-left:3px solid var(--a);padding-left:14px;margin:18px 0}
+.player span{text-transform:capitalize}
+#board coords coord{font-weight:650}
+button:active{transform:translateY(1px)}
+@media(max-width:420px){nav button{padding:8px}nav{width:96%}#train{gap:5px}#tag{letter-spacing:.9px}button[data-a=ask]{gap:6px}}
+@media(max-width:360px){#train svg{display:none}.player span{font-size:12px}strong{gap:4px}nav button{padding:6px}}
+@media(prefers-reduced-motion:no-preference){dialog[open]{animation:enter .18s ease-out}@keyframes enter{from{opacity:0;transform:translateY(9px)}}}

@@ -7,3 +7,7 @@ dist/
 /*.mp3
 audition.html
 .env*
+games.zst
+supabase/
+upgrade.py
+revise.py

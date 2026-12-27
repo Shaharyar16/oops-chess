@@ -1,0 +1,1 @@
+export default 'sb_publishable_yXH9WmfZ8TD5IiqLKMUtIg_4tHaG6Fz'

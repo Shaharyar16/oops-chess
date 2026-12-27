@@ -8,3 +8,4 @@ chess.js — Jeff Hlywa and contributors, BSD (chess-license.txt)
 Lucide — Lucide contributors (icons-license.txt)
 Opening names and sequences — https://github.com/lichess-org/chess-openings CC0
 License: GPL.txt
+Move frequency model derived from 121,114 games, Lichess January 2013 standard rated archive, CC0. https://database.lichess.org/
