@@ -1,0 +1,10 @@
+Oops! Chess practice • GPL v3
+Source and build instructions: https://github.com/Shaharyar16/oops-chess
+Stockfish.js 19.0.2 lite single — Nathan Rugg and Stockfish contributors, GPL v3
+Corresponding engine source and build scripts: https://github.com/nmrugg/stockfish.js/tree/v19.0.2
+Chessground 10.5.0 — Lichess contributors, GPL v3
+Chess pieces by Colin M.L. Burnett (Cburnett), GPL
+chess.js — Jeff Hlywa and contributors, BSD (chess-license.txt)
+Lucide — Lucide contributors (icons-license.txt)
+Opening names and sequences — https://github.com/lichess-org/chess-openings CC0
+License: GPL.txt
