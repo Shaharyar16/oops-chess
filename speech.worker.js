@@ -48,11 +48,16 @@ onmessage=async({data:{root,text,id,voice}})=>{
  if(id!==latest)return
  const key=voice+text
  if(!cache.has(key)){
- if(!styles.has(voice))styles.set(voice,new Float32Array(await file(root+voice+'.bin')))
- const pcm=await render(session,vocab,styles.get(voice),text)
  if(cache.size>=8)cache.delete(cache.keys().next().value)
- cache.set(key,pcm)
+ // Share an in-flight synthesis with the player when the preceding clip finishes.
+ const pending=(async()=>{
+ if(!styles.has(voice))styles.set(voice,new Float32Array(await file(root+voice+'.bin')))
+ return render(session,vocab,styles.get(voice),text)
+ })()
+ cache.set(key,pending)
+ pending.catch(()=>cache.delete(key))
  }
- if(id>0)postMessage({id,pcm:cache.get(key)})
+ const pcm=await cache.get(key)
+ if(id>0&&id===latest)postMessage({id,pcm})
  }catch(e){postMessage({id,error:e.message})}
 }
