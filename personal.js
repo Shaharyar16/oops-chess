@@ -25,10 +25,20 @@ export async function opponent(c,rating,style='Balanced'){
  if(mate)return mate.lan
  const pieces=c.fen().split(' ')[0].replace(/[^a-z]/gi,'').length
  const ending=pieces<=10
- const depth=ending?13:8+Math.floor(skill*4)
+ const material=c.board().flat().filter(Boolean)
+ const bareKing=material.every(p=>p.color===c.turn()||p.type==='k')
+ const conversion=ending&&material.some(p=>p.color===c.turn()&&'qr'.includes(p.type))
+ const depth=conversion?23:ending?14:8+Math.floor(skill*4)
  const neural=ply>=4?Promise.race([predict(c,rating).catch(()=>null),new Promise(r=>setTimeout(()=>r(null),2400))]):null
- const [[principal],policy]=await Promise.all([analyse(c.fen(),depth),neural])
+ const [[principal],policy]=await Promise.all([analyse(c.fen(),depth,1,conversion?" nodes 450000":""),neural])
  // Do not give up a forced finish, or drift in a technically won ending.
+ if(bareKing&&conversion&&principal.score>300&&principal.score<90000&&c.get(principal.line[0].slice(0,2))?.type==='p'){
+ const active=moves.filter(m=>m.piece!=='p').map(m=>m.lan)
+ if(active.length){
+ const [finish]=await analyse(c.fen(),23,1,' nodes 350000 searchmoves '+active.join(' '))
+ if(finish?.score>500)return finish.line[0]
+ }
+ }
  if(Math.abs(principal.score)>90000||ending&&principal.score>110||principal.score>650)return principal.line[0]
  const previous=c.history({verbose:true}).at(-2)
  const counts=opening?Object.values(opening).reduce((a,b)=>a+b,0):0

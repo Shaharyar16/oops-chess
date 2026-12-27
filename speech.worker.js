@@ -53,6 +53,6 @@ onmessage=async({data:{root,text,id,voice}})=>{
  if(cache.size>=8)cache.delete(cache.keys().next().value)
  cache.set(key,pcm)
  }
- postMessage({id,pcm:cache.get(key)})
+ if(id>0)postMessage({id,pcm:cache.get(key)})
  }catch(e){postMessage({id,error:e.message})}
 }

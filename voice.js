@@ -1,3 +1,4 @@
+import prompts from './prompts.json'
 let playing=false,nextLine,ctx,source,generation=0,active=false,local
 function indicate(text){
  const el=document.querySelector('#speechStatus')
@@ -21,13 +22,17 @@ function finish(id){
  if(id!==generation)return
  playing=false;source=null;indicate('')
  const pending=nextLine;nextLine=null
- if(pending)say(...pending)
+ if(pending)pending()
 }
 function play(pcm,id){
  if(id!==generation)return
  if(!ctx||ctx.state!=='running'){indicate('Tap the speaker to enable audio');return}
  const buffer=ctx.createBuffer(1,pcm.length,24000)
  buffer.copyToChannel(pcm,0)
+ startBuffer(buffer,id)
+}
+function startBuffer(buffer,id){
+ if(id!==generation)return
  source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination)
  playing=true;source.onended=()=>finish(id)
  source.start();indicate('Speaking')
@@ -35,11 +40,22 @@ function play(pcm,id){
 export function say(line,force=false,voice){
  if(force)unlock()
  if(!active||!line)return
- if(playing&&!force){nextLine=[line,false,voice];return}
- silence()
+ const queued=playing&&!force
+ if(!queued)silence()
  const id=generation
  const text=line.replace(/\b([a-h])([1-8])\b/gi,(_,f,r)=>f.toUpperCase()+' '+['','one','two','three','four','five','six','seven','eight'][r]).replace(/’/g,"'").replace(/\.{2,}/g,'.')
  const synth=window.speechSynthesis
+ const name=voice===voices()[1]?'am_michael':'af_heart'
+ const prompt=prompts.indexOf(text)
+ const neural=!voice||['Neural · US English',...voices().slice(0,2)].includes(voice)
+ if(queued){
+ nextLine=()=>say(line,false,voice)
+ if(neural&&prompt<0){
+ local??=new Worker(new URL('./speech.worker.js',import.meta.url),{type:'module'})
+ local.postMessage({id:-id,text,voice:name,root:new URL('./',document.baseURI).href})
+ }
+ return
+ }
  function device(){
  if(id!==generation)return
  if(!synth){indicate('Audio unavailable · tap to retry');return}
@@ -53,7 +69,11 @@ export function say(line,force=false,voice){
  u.onerror=()=>{finish(id);if(id===generation)indicate('Choose another voice in Settings')}
  synth.resume();synth.speak(u)
  }
- if(voice&&!['Neural · US English',...voices().slice(0,2)].includes(voice))return device()
+ if(!neural)return device()
+ if(prompt>=0&&ctx){
+ fetch('./prompts/'+name+prompt+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(b=>startBuffer(b,id)).catch(device)
+ return
+ }
  indicate('Preparing neural voice…')
  try{
  local??=new Worker(new URL('./speech.worker.js',import.meta.url),{type:'module'})

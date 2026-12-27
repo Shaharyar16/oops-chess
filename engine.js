@@ -1,7 +1,7 @@
 import {Chess} from 'chess.js'
 const engine=new Worker(new URL('./stockfish-19-lite-single.js',document.baseURI).href)
 let queue=Promise.resolve()
-export function analyse(fen,depth=11,n=1){
+export function analyse(fen,depth=11,n=1,limits=""){
  const task=queue.then(()=>new Promise(resolve=>{
  const result=[]
  engine.onmessage=({data})=>{
@@ -12,7 +12,7 @@ export function analyse(fen,depth=11,n=1){
  }
  if(data.startsWith('bestmove'))resolve(result.filter(Boolean))
  }
- for(const cmd of ['setoption name MultiPV value '+n,'position fen '+fen,'go depth '+depth])engine.postMessage(cmd)
+ for(const cmd of ['setoption name MultiPV value '+n,'position fen '+fen,'go depth '+depth+limits])engine.postMessage(cmd)
  }))
  queue=task
  return task

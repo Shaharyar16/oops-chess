@@ -24,3 +24,5 @@ base[0-9]*.json
 tune[0-9]*.json
 final[0-9]*.json
 human[0-9]*.json
+tokens.json
+report.cjs
