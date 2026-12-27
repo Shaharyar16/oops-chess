@@ -7,7 +7,7 @@ p.setDefaultTimeout(6500)
 p.on('pageerror',console.error);p.on('console',m=>console.log(m.text().slice(0,110)))
 await p.goto(process.argv[2]||'http://127.0.0.1:4831/')
 const click=a=>p.locator('[data-a="'+a+'"]').first().click()
-await p.waitForTimeout(1500)
+await p.locator('#dock [data-page=Play]').click();await p.waitForTimeout(1500)
 console.log(await p.locator('body').innerText())
 await p.screenshot({path:'phone.png'})
 async function tap(file,rank){const r=await p.locator('cg-board').boundingBox();await p.mouse.click(r.x+(file-.5)*r.width/8,r.y+(8.5-rank)*r.height/8);await p.waitForTimeout(170)}

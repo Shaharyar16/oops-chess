@@ -11,3 +11,7 @@ games.zst
 supabase/
 upgrade.py
 revise.py
+puzzles.zst
+bot.part
+integrate.py
+finalpass.py

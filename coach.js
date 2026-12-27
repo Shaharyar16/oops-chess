@@ -1,6 +1,6 @@
 import {plan} from './personal'
 import {Chess} from 'chess.js'
-import {play,describe,reason} from './engine'
+import {play,describe,reason,analyse} from './engine'
 // Small on-device intent model. Every answer is grounded in recorded decisions or a legal variation.
 const examples={
  pace:'am i rushing | do i play too fast | should i slow down | time quick speed pace seconds | how long do i think',
@@ -49,3 +49,21 @@ export function answer(question,db,c,best,opening,mode){
  if(type==='reply')return 'One possible line. '+best.line.slice(0,4).map((u,i)=>(i%2?'They play ':'You play ')+describe(play(pos,u)).toLowerCase()+'.').join(' ')
  return describe(play(pos,best.line[0]))+'. '+reason(c.fen(),best.line[0])
 }
+export async function compare(question,c,best){
+ const input=question.match(/\b(?:[kqrbn]?[a-h]?[1-8]?x?[a-h][1-8](?:=?[qrbn])?|o-o(?:-o)?)\b/i)?.[0]
+ if(!input)return
+ if(!best)return 'Move comparisons unlock on your turn in a coached game.'
+ const fen=c.fen(),pos=new Chess(fen)
+ const m=pos.moves({verbose:true}).find(m=>[m.lan,m.san.replace(/[+#]/g,'')].some(s=>s.toLowerCase()===input.toLowerCase()))
+ if(!m)return 'I can’t play that move from this position. Try a legal move like '+play(new Chess(fen),best.line[0]).san+'.'
+ play(pos,m.lan)
+ if(pos.isCheckmate())return 'Yes. '+describe(m)+' ends the game immediately.'
+ if(pos.isDraw())return describe(m)+' leads to a draw.'
+ const [reply]=await analyse(pos.fen(),12)
+ const preferred=play(new Chess(fen),best.line[0])
+ const loss=best.score+reply.score
+ const verdict=m.lan===preferred.lan?'That’s my first choice.':reply.score>90000?'That allows a forced mate.':best.score>90000&&reply.score>-90000?'That misses a forced mate.':loss<45?'That’s a reasonable alternative.':loss>200?'That gives away a big advantage.':'There’s a stronger option.'
+ const response=play(pos,reply.line[0])
+ return verdict+' '+describe(m)+'. '+reason(fen,m.lan)+' Expect '+describe(response).toLowerCase()+'. '+(m.lan!==preferred.lan?'Compare '+describe(preferred).toLowerCase()+'. '+reason(fen,preferred.lan):'')
+}
+

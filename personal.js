@@ -1,3 +1,4 @@
+import {predict} from './neural'
 import human from './human.json'
 import {analyse} from './engine'
 export const styles=['Balanced','Attacker','Solid','Tricky']
@@ -20,21 +21,30 @@ export async function opponent(c,rating,style='Balanced'){
  if(style==='Solid')return m.san.startsWith('O')?4:ply<16&&['n','b'].includes(m.piece)?2.3:m.piece==='q'?0.45:1
  return 1
  }
- const known=moves.filter(m=>opening?.[m.san])
- if(known.length&&Math.random()<.94)return choose(known,m=>opening[m.san]**(style==='Tricky'?.48:.94)*bias(m)).lan
- const lines=await analyse(c.fen(),4+Math.floor(skill*8),Math.min(moves.length,Math.round(9-6*skill)))
+ const mate=moves.find(m=>m.san.endsWith('#'))
+ if(mate)return mate.lan
+ const pieces=c.fen().split(' ')[0].replace(/[^a-z]/gi,'').length
+ const ending=pieces<=10
+ const depth=ending?15:8+Math.floor(skill*5)
+ const [principal]=await analyse(c.fen(),depth)
+ // Never let personality, opening popularity or temperature override a forced win.
+ if(principal.score>90000||principal.score< -90000||principal.score>=400||ending&&principal.score>110)return principal.line[0]
+ const neural=ply>=4?Promise.race([predict(c,rating).catch(e=>{console.warn('Using local frequency model',e.message);return null}),new Promise(r=>setTimeout(()=>r(null),2400))]):null
+ const [lines,policy]=await Promise.all([analyse(c.fen(),Math.min(11,depth),Math.min(moves.length,Math.round(8-5*skill))),neural])
+ if(lines[0].score>90000)return lines[0].line[0]
  const scores=new Map(lines.map(x=>[x.line[0],x.score]))
- const last=c.history({verbose:true}).at(-1)?.to
  const top=lines[0].score
- const miss=Math.random()<.43*(1-skill)**1.7
- const candidates=miss?moves:moves.filter(m=>scores.has(m.lan))
+ const previous=c.history({verbose:true}).at(-2)
+ const cap=25+165*(1-skill)**1.4
+ const candidates=moves.filter(m=>scores.has(m.lan)&&top-scores.get(m.lan)<=cap)
+ const counts=opening?Object.values(opening).reduce((a,b)=>a+b,0):0
  return choose(candidates,m=>{
- const familiar=(2+(freq[m.san.replace(/[+#]/g,'')]||0))**(style==='Tricky'?.17:.33)
- const reply=m.to===last&&m.captured?3:1
- const value=miss?1:Math.exp(Math.max(-30,(scores.get(m.lan)-top)/(12+190*(1-skill)**2)))
- return value*familiar*bias(m)*reply
+ const familiar=policy?.get(m.lan)??(counts?(opening[m.san]||.25)/counts:((freq[m.san.replace(/[+#]/g,'')]||0)+1)**.28)
+ const retreat=m.to===previous?.from&&m.from===previous?.to?.toString()&&!m.captured
+ return (.0001+familiar)**(style==='Tricky'?.55:.9)*bias(m)*Math.exp((scores.get(m.lan)-top)/(14+105*(1-skill)**2))*(retreat?.12:1)
  }).lan
 }
+
 export function plan(db){
  const games=[...(db.current&&!db.current.result?[db.current]:[]),...db.games].slice(0,45)
  const samples=games.flatMap(g=>g.moves.filter(m=>m.color===g.side&&m.loss!=null).reverse().map(m=>({...m,mode:g.mode}))).slice(0,240)
@@ -70,8 +80,9 @@ export function plan(db){
  mode=learned[0].mode
  insight=' Your next-game independent results have been strongest after this mode.'
  }
- const advice={'Opening play':'Develop one minor piece before moving the same one twice.','Piece safety':'Before moving, check which piece will lose its defender.','Mate defense':'Look for enemy checks before planning your attack.',Calculation:'Calculate their strongest reply before committing.','Ranked review':'Revisit the first costly decision from your last test.'}
+ const advice={'Missed mate':'Look for a forced mate before capturing more material.',Endgame:'Activate your king and calculate the pawn race.','Opening play':'Develop one minor piece before moving the same one twice.','Piece safety':'Before moving, check which piece will lose its defender.','Mate defense':'Look for enemy checks before planning your attack.',Calculation:'Calculate their strongest reply before committing.','Ranked review':'Revisit the first costly decision from your last test.'}
  const cue=rush?'Your quick moves have been less reliable. Pause and name their threat first.':advice[focus]||advice.Calculation
  const reason=!samples.length?'I’ll start with six coached moves to establish a baseline.':free.length?free.filter(m=>m.loss>=100).length+' of your last '+free.length+' independent moves lost at least a pawn in evaluation. '+(mode===3?'Try an unassisted test.':insight||'Practice with feedback.'):'You’ve used help on every move so far. '+(mode?'Try finding the next move yourself.':'Finish the opening walkthrough.')
  return {mode,focus,due:overdue[0],cue,reason,samples,free,transfer}
 }
+
